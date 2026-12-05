@@ -3,6 +3,7 @@ import { fetchTides, toWita, groupByWitaDay, currentLevel } from './tides.js';
 import { moonPhase } from './moon.js';
 import { scoreDay, canScore } from './activity.js';
 import { loadCache, saveCache, isStale } from './storage.js';
+import { HOUR_TICKS, samplesForWitaDay, chartPoints, witaDayKeys, dayTabLabel } from './chart.js';
 
 const DAY_MS = 86400000;
 const MOON_NAMES = {
@@ -18,7 +19,7 @@ const MOON_NAMES = {
 
 const app = document.getElementById('app');
 const statusBar = document.getElementById('status');
-const state = { data: null, tab: 'tides', saved: false };
+const state = { data: null, tab: 'tides', saved: false, dayIndex: 0 };
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -59,56 +60,113 @@ function renderStatus() {
   now.textContent = `Air ${current.trend === 'rising' ? 'naik' : 'surut'} · ${current.levelM.toFixed(2)} m`;
 }
 
-function chartSvg(samples, extremes) {
+function svgNode(ns, tag, attrs, text) {
+  const node = document.createElementNS(ns, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function chartSvg(samples, extremes, dateKey) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 320 130');
+  svg.setAttribute('viewBox', '0 0 320 160');
   svg.setAttribute('class', 'chart');
   svg.setAttribute('role', 'img');
-  const view = samples.slice(0, 24);
-  if (view.length < 2) {
-    const t = document.createElementNS(ns, 'text');
-    t.setAttribute('x', '160');
-    t.setAttribute('y', '65');
-    t.setAttribute('text-anchor', 'middle');
-    t.setAttribute('fill', '#a9c2d6');
-    t.textContent = 'Grafik tidak tersedia';
-    svg.appendChild(t);
+
+  if (!samples.length) {
+    svg.appendChild(svgNode(ns, 'text',
+      { x: 160, y: 80, 'text-anchor': 'middle', class: 'chart-label' },
+      'Grafik tidak tersedia pada sumber cadangan.'));
     return svg;
   }
-  const levels = view.map((s) => s.levelM);
-  const min = Math.min(...levels);
-  const max = Math.max(...levels);
+
+  const { hourly, extremes: dayExtremes, min, max } = chartPoints(samples, extremes, dateKey);
   const span = max - min || 1;
-  const x = (i) => 10 + (i / (view.length - 1)) * 300;
-  const y = (v) => 115 - ((v - min) / span) * 95;
+  const x = (hour) => 26 + (hour / 23) * 282;
+  const y = (level) => 120 - ((level - min) / span) * 100;
 
-  const line = document.createElementNS(ns, 'polyline');
-  line.setAttribute('points', view.map((s, i) => `${x(i).toFixed(1)},${y(s.levelM).toFixed(1)}`).join(' '));
-  line.setAttribute('class', 'chart-line');
-  svg.appendChild(line);
+  for (const level of [min, (min + max) / 2, max]) {
+    svg.appendChild(svgNode(ns, 'line',
+      { x1: 26, x2: 308, y1: y(level).toFixed(1), y2: y(level).toFixed(1), class: 'chart-grid' }));
+    svg.appendChild(svgNode(ns, 'text',
+      { x: 22, y: (y(level) + 3).toFixed(1), 'text-anchor': 'end', class: 'chart-label' },
+      level.toFixed(1)));
+  }
 
-  for (const e of extremes) {
-    const idx = view.findIndex((s) => Math.abs(s.epochMs - e.epochMs) <= 3600000);
-    if (idx < 0) continue;
-    const dot = document.createElementNS(ns, 'circle');
-    dot.setAttribute('cx', x(idx).toFixed(1));
-    dot.setAttribute('cy', y(view[idx].levelM).toFixed(1));
-    dot.setAttribute('r', '4');
-    dot.setAttribute('class', `chart-dot ${e.type}`);
-    svg.appendChild(dot);
+  svg.appendChild(svgNode(ns, 'polyline', {
+    points: hourly.map((h) => `${x(h.hour).toFixed(1)},${y(h.levelM).toFixed(1)}`).join(' '),
+    class: 'chart-line'
+  }));
+
+  for (const h of hourly) {
+    svg.appendChild(svgNode(ns, 'circle', {
+      cx: x(h.hour).toFixed(1), cy: y(h.levelM).toFixed(1), r: 1.8, class: 'chart-hour-dot'
+    }));
+  }
+
+  for (const e of dayExtremes) {
+    const hour = Number(toWita(e.epochMs).timeLabel.slice(0, 2));
+    const cx = x(hour);
+    const cy = y(e.levelM);
+    const anchor = hour >= 14 ? 'end' : 'start';
+    svg.appendChild(svgNode(ns, 'circle', {
+      cx: cx.toFixed(1), cy: cy.toFixed(1), r: 4, class: `chart-dot ${e.type}`
+    }));
+    svg.appendChild(svgNode(ns, 'text', {
+      x: (anchor === 'end' ? cx - 6 : cx + 6).toFixed(1),
+      y: (cy - 7).toFixed(1),
+      'text-anchor': anchor,
+      class: 'chart-peak-label'
+    }, `${toWita(e.epochMs).timeLabel} · ${e.levelM.toFixed(2)} m`));
+  }
+
+  for (const hour of HOUR_TICKS) {
+    svg.appendChild(svgNode(ns, 'text', {
+      x: x(hour).toFixed(1), y: 146, 'text-anchor': 'middle', class: 'chart-label'
+    }, pad(hour)));
   }
   return svg;
 }
 
 function renderTides() {
   const { samples, extremes } = state.data;
+  const keys = witaDayKeys(samples, extremes, 7);
 
-  const summary = card('Pasang Surut Hari Ini');
+  if (!keys.length) {
+    const empty = card('Pasang Surut');
+    empty.appendChild(el('div', 'banner', 'Data pasang surut tidak tersedia.'));
+    app.appendChild(empty);
+    return;
+  }
+
+  state.dayIndex = Math.max(0, Math.min(state.dayIndex, keys.length - 1));
+  const selectedKey = keys[state.dayIndex];
+  const dayExtremes = extremes.filter((e) => toWita(e.epochMs).dateKey === selectedKey);
+  const selectedLabel = dayExtremes.length
+    ? toWita(dayExtremes[0].epochMs).dateLabel
+    : selectedKey;
+
+  const tabs = el('div', 'day-tabs');
+  keys.forEach((key, index) => {
+    const button = el('button', index === state.dayIndex ? 'active' : '', dayTabLabel(index));
+    button.dataset.dayIndex = String(index);
+    button.addEventListener('click', () => {
+      state.dayIndex = index;
+      render();
+    });
+    tabs.appendChild(button);
+  });
+  app.appendChild(tabs);
+
+  const summary = card(`Pasang Surut — ${dayTabLabel(state.dayIndex)}`);
+  summary.appendChild(el('div', 'muted', selectedLabel));
   if (samples.length) {
-    const current = currentLevel(samples, Date.now());
+    const current = currentLevel(samplesForWitaDay(samples, selectedKey).map((h) => ({
+      epochMs: h.epochMs, levelM: h.levelM
+    })), Date.now());
     summary.appendChild(el('div', 'big', current.trend === 'rising' ? 'Air naik' : 'Air surut'));
-    summary.appendChild(el('div', 'muted', `Tinggi ${current.levelM.toFixed(2)} m di atas datum stasiun`));
+    summary.appendChild(el('div', 'muted', `Tinggi ${current.levelM.toFixed(2)} m`));
   } else {
     summary.appendChild(el('div', 'muted', 'Tinggi air tidak tersedia pada sumber cadangan.'));
   }
@@ -122,13 +180,35 @@ function renderTides() {
   }
   app.appendChild(summary);
 
-  const graph = card('Grafik 24 jam');
-  graph.appendChild(chartSvg(samples, extremes));
+  const graph = card(`Grafik per jam — ${selectedLabel}`);
+  graph.appendChild(chartSvg(samples, extremes, selectedKey));
   app.appendChild(graph);
 
-  const list = card('Jadwal 7 hari');
+  const schedule = card(`Jadwal — ${selectedLabel}`);
+  if (dayExtremes.length) {
+    for (const e of dayExtremes) {
+      const row = el('div', 'row');
+      row.appendChild(el('span', '', e.type === 'high' ? 'Pasang' : 'Surut'));
+      row.appendChild(el('strong', '', `${toWita(e.epochMs).timeLabel} WITA · ${e.levelM.toFixed(2)} m`));
+      schedule.appendChild(row);
+    }
+  } else {
+    schedule.appendChild(el('div', 'muted', 'Tidak ada ekstrem pada hari ini.'));
+  }
+  app.appendChild(schedule);
+
+  const list = card('Jadwal 7 hari ke depan');
   for (const group of groupByWitaDay(extremes).slice(0, 7)) {
     const row = el('div', 'row');
+    row.dataset.dayKey = group.dateKey;
+    if (group.dateKey === selectedKey) row.classList.add('selected');
+    row.addEventListener('click', () => {
+      const index = keys.indexOf(group.dateKey);
+      if (index >= 0) {
+        state.dayIndex = index;
+        render();
+      }
+    });
     const left = el('div');
     left.appendChild(el('div', 'day', toWita(group.extremes[0].epochMs).dateLabel));
     row.appendChild(left);
@@ -142,11 +222,7 @@ function renderTides() {
   }
   app.appendChild(list);
 
-  const source = state.data.source === 'open-waters'
-    ? `Sumber: Open Waters — stasiun ${state.data.station?.name ?? 'terdekat'}, ` +
-      `${Math.round(state.data.station?.distanceKm ?? 0)} km (CC BY 4.0)`
-    : 'Sumber: Open-Meteo Marine (CC BY 4.0)';
-  const note = el('div', 'hint', `${source} · Perkiraan, bukan jaminan tangkapan.`);
+  const note = el('div', 'hint', sourceNote());
   app.appendChild(note);
 }
 
