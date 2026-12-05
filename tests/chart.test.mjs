@@ -35,6 +35,12 @@ test('available WITA days are unique, sorted and capped', () => {
   assert.equal(witaDayKeys(samples, [], 1).length, 1);
 });
 
+test('witaDayKeys starts from the given day and falls back on a stale cache', () => {
+  const withPast = [{ epochMs: start - 24 * 3600000, levelM: 0 }, ...samples];
+  assert.deepEqual(witaDayKeys(withPast, [], 7, '2026-12-06'), ['2026-12-06', '2026-12-07']);
+  assert.deepEqual(witaDayKeys(withPast, [], 2, '2026-12-10'), ['2026-12-06', '2026-12-07']);
+});
+
 test('day tab labels are fixed Indonesian strings', () => {
   assert.equal(dayTabLabel(0), 'Hari ini');
   assert.equal(dayTabLabel(1), 'Besok');

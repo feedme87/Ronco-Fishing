@@ -26,11 +26,14 @@ export function chartPoints(samples, extremes, dateKey) {
   return { hourly, extremes: dayExtremes, min: rawMin - 0.05, max: rawMax + 0.05 };
 }
 
-export function witaDayKeys(samples, extremes, maxDays = 7) {
+export function witaDayKeys(samples, extremes, maxDays = 7, fromDateKey = null) {
   const keys = new Set();
   for (const s of samples) keys.add(toWita(s.epochMs).dateKey);
   for (const e of extremes) keys.add(toWita(e.epochMs).dateKey);
-  return [...keys].sort().slice(0, maxDays);
+  const sorted = [...keys].sort();
+  if (!fromDateKey) return sorted.slice(0, maxDays);
+  const upcoming = sorted.filter((key) => key >= fromDateKey);
+  return (upcoming.length ? upcoming : sorted.slice(-maxDays)).slice(0, maxDays);
 }
 
 export function dayTabLabel(index) {

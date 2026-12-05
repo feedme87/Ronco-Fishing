@@ -74,10 +74,10 @@ function chartSvg(samples, extremes, dateKey) {
   svg.setAttribute('class', 'chart');
   svg.setAttribute('role', 'img');
 
-  if (!samples.length) {
+  if (!samplesForWitaDay(samples, dateKey).length) {
     svg.appendChild(svgNode(ns, 'text',
       { x: 160, y: 80, 'text-anchor': 'middle', class: 'chart-label' },
-      'Grafik tidak tersedia pada sumber cadangan.'));
+      'Grafik tidak tersedia untuk hari yang dipilih.'));
     return svg;
   }
 
@@ -131,7 +131,8 @@ function chartSvg(samples, extremes, dateKey) {
 
 function renderTides() {
   const { samples, extremes } = state.data;
-  const keys = witaDayKeys(samples, extremes, 7);
+  const todayKey = toWita(Date.now()).dateKey;
+  const keys = witaDayKeys(samples, extremes, 7, todayKey);
 
   if (!keys.length) {
     const empty = card('Pasang Surut');
@@ -161,12 +162,17 @@ function renderTides() {
 
   const summary = card(`Pasang Surut — ${dayTabLabel(state.dayIndex)}`);
   summary.appendChild(el('div', 'muted', selectedLabel));
-  if (samples.length) {
-    const current = currentLevel(samplesForWitaDay(samples, selectedKey).map((h) => ({
-      epochMs: h.epochMs, levelM: h.levelM
-    })), Date.now());
-    summary.appendChild(el('div', 'big', current.trend === 'rising' ? 'Air naik' : 'Air surut'));
-    summary.appendChild(el('div', 'muted', `Tinggi ${current.levelM.toFixed(2)} m`));
+  const daySamples = samplesForWitaDay(samples, selectedKey);
+  if (daySamples.length) {
+    const current = currentLevel(daySamples, Date.now());
+    const trend = current.trend === 'rising' ? 'naik' : 'surut';
+    if (selectedKey === todayKey) {
+      summary.appendChild(el('div', 'big', `Air ${trend}`));
+      summary.appendChild(el('div', 'muted', `Tinggi ${current.levelM.toFixed(2)} m`));
+    } else {
+      summary.appendChild(el('div', 'big', `Perkiraan ${pad(daySamples[0].hour)}.00 WITA`));
+      summary.appendChild(el('div', 'muted', `Air ${trend} · ${current.levelM.toFixed(2)} m`));
+    }
   } else {
     summary.appendChild(el('div', 'muted', 'Tinggi air tidak tersedia pada sumber cadangan.'));
   }
@@ -198,7 +204,7 @@ function renderTides() {
   app.appendChild(schedule);
 
   const list = card('Jadwal 7 hari ke depan');
-  for (const group of groupByWitaDay(extremes).slice(0, 7)) {
+  for (const group of groupByWitaDay(extremes).filter((g) => keys.includes(g.dateKey)).slice(0, 7)) {
     const row = el('div', 'row');
     row.dataset.dayKey = group.dateKey;
     if (group.dateKey === selectedKey) row.classList.add('selected');
