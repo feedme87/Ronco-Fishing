@@ -1,6 +1,6 @@
 import { TIMEZONE, WINDOW_START_HOUR, WINDOW_END_HOUR, BEST_WINDOW_HOURS } from './config.js';
 import { moonPhase, moonPosition, moonTimes } from './moon.js';
-import { currentLevel } from './tides.js';
+import { currentLevel, toWita } from './tides.js';
 
 const HOUR_MS = 3600000;
 const hourFormatter = new Intl.DateTimeFormat('en-GB', {
@@ -11,6 +11,10 @@ const hourFormatter = new Intl.DateTimeFormat('en-GB', {
 
 function witaHour(epochMs) {
   return Number(hourFormatter.format(new Date(epochMs)));
+}
+
+export function canScore({ samples = [] }) {
+  return samples.length > 0;
 }
 
 export function scoreHour({ hour, trend, illumination, altitudeDeg, nearMoonEvent }) {
@@ -36,11 +40,13 @@ function reasonFor({ hour, trend, illumination, altitudeDeg, nearMoonEvent, extr
 }
 
 export function scoreDay({ samples, extremes = [], lat, lon, nowMs }) {
-  const fallback = samples[0] ?? { epochMs: nowMs, levelM: 0 };
+  const dateKey = toWita(nowMs).dateKey;
+  const todaysSamples = samples.filter((s) => toWita(s.epochMs).dateKey === dateKey);
+  const fallback = todaysSamples[0] ?? samples[0] ?? { epochMs: nowMs, levelM: 0 };
   const byHour = [];
 
   for (let hour = 0; hour < 24; hour++) {
-    const sample = samples.find((s) => witaHour(s.epochMs) === hour) ?? fallback;
+    const sample = todaysSamples.find((s) => witaHour(s.epochMs) === hour) ?? fallback;
     const epochMs = sample.epochMs;
     const date = new Date(epochMs);
     const phase = moonPhase(date);
@@ -54,6 +60,7 @@ export function scoreDay({ samples, extremes = [], lat, lon, nowMs }) {
 
     byHour[hour] = {
       hour,
+      epochMs,
       hidden: hour < WINDOW_START_HOUR || hour > WINDOW_END_HOUR,
       score: scoreHour({
         hour,

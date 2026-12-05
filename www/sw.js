@@ -1,4 +1,4 @@
-const CACHE = 'ronco-fishing-v1';
+const CACHE = 'ronco-fishing-v2';
 const ASSETS = [
   './',
   'index.html',

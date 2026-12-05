@@ -1,7 +1,7 @@
 import { SPOT } from './config.js';
 import { fetchTides, toWita, groupByWitaDay, currentLevel } from './tides.js';
 import { moonPhase } from './moon.js';
-import { scoreDay } from './activity.js';
+import { scoreDay, canScore } from './activity.js';
 import { loadCache, saveCache, isStale } from './storage.js';
 
 const DAY_MS = 86400000;
@@ -35,6 +35,13 @@ function card(title) {
 
 function pad(n) {
   return String(n).padStart(2, '0');
+}
+
+function sourceNote() {
+  return state.data.source === 'open-waters'
+    ? `Sumber: Open Waters — stasiun ${state.data.station?.name ?? 'terdekat'}, ` +
+      `${Math.round(state.data.station?.distanceKm ?? 0)} km (CC BY 4.0). Perkiraan, bukan jaminan tangkapan.`
+    : 'Sumber: Open-Meteo Marine (CC BY 4.0). Perkiraan, bukan jaminan tangkapan.';
 }
 
 function renderStatus() {
@@ -150,6 +157,13 @@ function category(score) {
 }
 
 function renderActivity() {
+  if (!canScore(state.data)) {
+    const unavailable = card('Aktivitas Ikan');
+    unavailable.appendChild(el('div', 'banner', 'Aktivitas tidak tersedia pada sumber cadangan.'));
+    app.appendChild(unavailable);
+    app.appendChild(el('div', 'hint', sourceNote()));
+    return;
+  }
   const result = scoreDay({
     samples: state.data.samples,
     extremes: state.data.extremes,
@@ -191,6 +205,7 @@ function renderActivity() {
   }
   hourly.appendChild(el('div', 'hint', 'Perkiraan, bukan jaminan tangkapan.'));
   app.appendChild(hourly);
+  app.appendChild(el('div', 'hint', sourceNote()));
 }
 
 function renderMoon() {
@@ -213,12 +228,16 @@ function renderMoon() {
   }
   week.appendChild(grid);
   app.appendChild(week);
+  app.appendChild(el('div', 'hint', sourceNote()));
 }
 
 function render() {
   app.replaceChildren();
   renderStatus();
-  if (!state.data) return;
+  if (!state.data) {
+    renderEmpty();
+    return;
+  }
   if (state.saved) {
     app.appendChild(el('div', 'banner info', 'Data tersimpan dari perangkat. Tekan Perbarui untuk data terbaru.'));
   }

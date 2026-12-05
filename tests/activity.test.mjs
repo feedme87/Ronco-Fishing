@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreHour, scoreDay } from '../www/js/activity.js';
+import { scoreHour, scoreDay, canScore } from '../www/js/activity.js';
 
 test('scoreHour is always an integer in 0..100', () => {
   for (let h = 0; h < 24; h++) {
@@ -31,6 +31,22 @@ test('headline is the score of the current WITA hour', () => {
   const nowMs = Date.parse('2026-12-06T02:00:00Z'); // 10:00 WITA
   const r = scoreDay({ samples, extremes: [], lat: -2.680302, lon: 118.873480, nowMs });
   assert.equal(r.headline, r.hourly.find(h => h.hour === 10).score);
+});
+
+test('scoreDay does not borrow early hours from the next WITA day', () => {
+  const samples = Array.from({ length: 168 }, (_, i) => ({
+    epochMs: Date.parse('2026-12-06T00:00:00Z') + i * 3600000,
+    levelM: Math.sin(i / 4)
+  }));
+  const nowMs = Date.parse('2026-12-06T06:00:00Z'); // 14:00 WITA on 2026-12-06
+  const r = scoreDay({ samples, extremes: [], lat: -2.680302, lon: 118.873480, nowMs });
+  assert.equal(r.hourly[5].epochMs, samples[0].epochMs);
+  assert.notEqual(r.hourly[5].epochMs, Date.parse('2026-12-06T21:00:00Z'));
+});
+
+test('canScore rejects fallback data that has no tide samples', () => {
+  assert.equal(canScore({ samples: [] }), false);
+  assert.equal(canScore({ samples: [{ epochMs: 1, levelM: 0 }] }), true);
 });
 
 test('hourly reasons are human-readable Indonesian strings', () => {
