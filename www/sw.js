@@ -1,4 +1,4 @@
-const CACHE = 'ronco-fishing-v2';
+const CACHE = 'ronco-fishing-v4';
 const ASSETS = [
   './',
   'index.html',
@@ -8,7 +8,8 @@ const ASSETS = [
   'js/moon.js',
   'js/tides.js',
   'js/activity.js',
-  'js/storage.js'
+  'js/storage.js',
+  'js/chart.js'
 ];
 
 self.addEventListener('install', (event) => {
