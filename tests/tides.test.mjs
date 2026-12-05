@@ -65,3 +65,14 @@ test('fetchTides falls back to labeled Open Waters when Open-Meteo fails', async
   assert.equal(r.station.distanceKm, 274.8);
   assert.equal(r.extremes[0].type, 'low');
 });
+
+test('fetchTides requests yesterday so today starts at 00:00 WITA', async () => {
+  let captured = '';
+  const stub = async (url) => {
+    captured = String(url);
+    return { ok: true, json: async () => omFixture };
+  };
+  await fetchTides({ fetchImpl: stub, nowMs: Date.parse('2026-12-05T00:00:00Z') });
+  assert.ok(captured.includes('past_days=1'));
+  assert.ok(captured.includes('forecast_days=7'));
+});

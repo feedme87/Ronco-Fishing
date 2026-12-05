@@ -124,7 +124,8 @@ export function currentLevel(samples, nowMs) {
 }
 
 export async function fetchTides({ fetchImpl = fetch, nowMs = Date.now() } = {}) {
-  const omUrl = `${OPEN_METEO_URL}?latitude=${SPOT.lat}&longitude=${SPOT.lon}&hourly=sea_level_height_msl&forecast_days=${FORECAST_DAYS}`;
+  const omUrl = `${OPEN_METEO_URL}?latitude=${SPOT.lat}&longitude=${SPOT.lon}` +
+    `&hourly=sea_level_height_msl&forecast_days=${FORECAST_DAYS}&past_days=1`;
   try {
     const res = await fetchImpl(omUrl);
     if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
